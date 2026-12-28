@@ -1,0 +1,12 @@
+{
+  "dependencies": {
+    "twilio": "^6.4.1"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test.js phone.test.js browser.test.js"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

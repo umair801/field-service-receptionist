@@ -3,7 +3,7 @@ const firms = {
   bay: {name:"Bayline Plumbing", trade:"Plumbing", desk:"Maya", tech:"Luis", slots:["9 AM","1 PM","4 PM"]},
   air: {name:"Summit Air", trade:"HVAC", desk:"Ari", tech:"Nina", slots:["10 AM","2 PM","5 PM"]}
 };
-function desk(key, ledger=[], mode="day", id="1") {
+function desk(key, ledger=[], mode="day", id="1",live=false) {
   if(!Object.hasOwn(firms,key)) throw Error("Unknown business");
   const f=firms[key], ref=key+"-"+id;
   let stage="Intake", issue="", slot="", address="", urgent=false, end=false;
@@ -32,11 +32,11 @@ function desk(key, ledger=[], mode="day", id="1") {
   }
   function turn(input){
     if(end)return {text:transcript.at(-1)[1],stage,log:[...log],ref,done:true};
-    const t=String(input).trim().slice(0,200); transcript.push(["Caller",t]);
+    let t=String(input).trim().slice(0,200); transcript.push(["Caller",t]);
     const yes=/^(yes|sure|correct|please do|confirm|ok|okay|go ahead)\b/i.test(t);
     const no=/^(no|cancel|stop|never mind)\b/i.test(t);
-    if(/gas leak|smell (?:of )?gas|carbon monoxide|on fire/i.test(t)){
-      return say("This demo cannot handle emergencies. Please contact local emergency services immediately.","Emergency referral","Booking blocked",true);
+    if(/gas leak|gas odor|smell(?:s)? (?:of |like |natural )?gas|gas smell|co alarm|carbon monoxide|on fire/i.test(t)){
+      return say("I cannot dispatch emergency help. Please contact local emergency services immediately.","Emergency referral","Booking blocked",true);
     }
     if(/\b(burst|flood\w*|urgent|emergency|no heat|overflow\w*|gushing)\b/i.test(t)){
       urgent=true;issue=t;log.push("Urgent request");return handoff();
@@ -49,20 +49,20 @@ function desk(key, ledger=[], mode="day", id="1") {
     }
     if(no && stage!=="Intake")return say("I’ve stopped the booking. Nothing was scheduled.","Closed","No write",true);
     if(stage==="Intake"){
-      if(!(key==="air"?/\b(ac|a\/c|hvac|air condition\w*|furnace|heat\w*|cool\w*|thermostat)\b/i:/plumb|drain|sink|pipe|tap|toilet|faucet|water heater|leak/i).test(t))
+      if(classify(t)!==key && !(key==="air"?/\b(ac|a\/c|hvac|air condition\w*|furnace|heat\w*|cool\w*|thermostat)\b/i:/plumb|drain|sink|pipe|tap|toilet|faucet|water heater|leak/i).test(t))
         return say("We handle "+f.trade+" service. Please describe the issue or ask for a person.",stage);
-      issue=t;return say("What’s the service address? Please use a fictional address for this demo.","Address","Service matched");
+      issue=t;return say("What’s the service address?"+(live?"":" Please use a fictional address for this demo."),"Address","Service matched");
     }
     if(stage==="Address"){
-      if(!/^\d+\s+.{3,}/.test(t))return say("Please give the street number and street name.",stage);
+      t=t.replace(/^(?:(?:my |the )?address is |it.s |at |i live at )/i,"");if(!/^\d+\s+.{3,}/.test(t))return say("Please give the street number and street name.",stage);
       address=t;return offer();
     }
     if(stage==="Select time"){
-      slot=available().find(s=>new RegExp("\\b"+s.replace(" ","\\s*")+"\\b","i").test(t));
+      t=spokenTime(t);slot=available().find(s=>new RegExp("\\b"+s.replace(" ","\\s*")+"\\b","i").test(t));
       if(!slot)return offer();
       return say(f.trade+" service at "+address+", tomorrow at "+slot+". Should I book that?","Confirm","Awaiting approval");
     }
-    if(!yes || /\b(but|except|instead|change|wait|not)\b/i.test(t))return say("Please say yes to confirm this visit or cancel to stop.",stage);
+    if(!/^(yes|sure|correct|please do|confirm|ok|okay|go ahead|yes please|yes book it|yes that.s correct)[.! ,?]*$/i.test(t) || !yes || /\b(but|except|instead|change|wait|not)\b/i.test(t))return say("Please say yes to confirm this visit or cancel to stop.",stage);
     if(!available().includes(slot)){log.push("Slot taken");return offer()}
     if(mode==="offline")return say("I can’t verify the calendar. May I queue a callback using your caller ID?","Callback","Calendar unavailable");
     save("Booked");
@@ -71,3 +71,29 @@ function desk(key, ledger=[], mode="day", id="1") {
   return {greeting,turn,transcript,available};
 }
 if(typeof module!=="undefined")module.exports={desk,firms};
+
+
+// Character trigram nearest-neighbor model. Abstain on weak or ambiguous matches.
+function features(s){
+  return new Set(s.toLowerCase().match(/[a-z]+/g)?.filter(w=>w.length>2 && !/^(the|and|for|with|can|you|have|need|please|not|working|isn|our|there|this|that|from)$/.test(w))
+    .flatMap(w=>Array.from(w,(_,i)=>(" "+w+" ").slice(i,i+3)))||[])
+}
+const examples=Object.entries({
+  air:["blowing warm air","house too hot","vent blowing hot","outside unit frozen","compressor rattling","ductwork cleaning","boiler repair","mini split broken","house freezing","aircon maintenance"],
+  bay:["clogged bathtub","shower dripping","sewer backed up","garbage disposal jammed","low water pressure","sewage backup","water under cabinet","blocked bathroom","sump pump broken","hot water tank"]
+}).flatMap(([key,rows])=>rows.map(row=>[key,features(row)]))
+function classify(text){
+  const x=features(text),scores={air:0,bay:0}
+  for(const [key,y] of examples){
+    const score=[...y].filter(g=>x.has(g)).length/Math.sqrt(x.size*y.size||1)
+    scores[key]=Math.max(scores[key],score)
+  }
+  if(Math.max(scores.air,scores.bay)>.54 && Math.abs(scores.air-scores.bay)>.15)
+    return scores.air>scores.bay?"air":"bay"
+}
+function spokenTime(t){
+  const words="zero one two three four five six seven eight nine ten".split(" ")
+  t=t.toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/g,w=>words.indexOf(w)).replace(/([ap])\.?\s*m\.?/g,"$1m").replace(/:00/g,"")
+  if(/^(?:at |around )?\d{1,2}(?: please)?[.!]?$/.test(t))t=t.replace(/\d+/,n=>n+(+n>=9?"am":"pm"))
+  return t
+}

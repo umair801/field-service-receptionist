@@ -1,17 +1,30 @@
-# Fieldline | Plumbing and HVAC receptionist
+# Fieldline | HVAC and plumbing receptionist
 
-Open index.html or serve the folder as static files. No dependencies or API keys required.
+[Browser demo](https://umair801.github.io/field-service-receptionist/)
 
-1. Choose Summit Air, AC tune-up, 42 Oak Lane, 2 PM and Yes. The next call will have one fewer opening.
-2. Select Bayline Plumbing and After hours. Report a burst pipe to see the on-call route.
-3. Choose After hours with no answer. Ask for a person and accept or decline a callback. Compare with Calendar offline, which prevents a booking confirmation.
+Choose a business and press **Start voice call** in a supported browser over HTTPS or localhost. Allow the microphone. Try “My shower is dripping”, “42 Oak Lane”, “one PM”, then “yes”. The button starts a fresh session. Speak handles individual turns. Browser speech services may process audio remotely. Use fictional data only. Refresh clears browser bookings. The browser never contacts the phone database or dials anyone.
 
-Use fictional data only. Browser speech input may send audio to the browser vendor. Refresh clears all records. Text and suggested responses work without microphone access.
+The local classifier compares character trigrams against short labeled service examples. Rules handle explicit trade terms, urgent words, consent and time selection. This is a narrow English intake model with no generative model or OpenBuilder dependency. It can miss paraphrases and hazards. It cannot dispatch emergency services.
 
-## Verification
+## Run on Node 24
 
-Run node --test test.js with Node 24. The browser uses desk.js directly. adapter.js is an offline harness for Vapi and Retell style reception_turn calls with a string utterance. See test.js for example payloads and replay handling.
+Run npm ci and npm start. Open http://127.0.0.1:3000. Run npm test for regression and signed webhook tests. Set TEST_EDGE=1 with Microsoft Edge installed to include the hands-free browser test using mocked speech. adapter.js remains an offline Vapi/Retell harness.
 
-This guided demo uses deterministic rules, a fixed tomorrow schedule and simulated caller ID. No live AI model, carrier, OpenBuilder account, calendar or provider connects to this static site. Transfers are requests only and callbacks stay in memory. Tests measure synthetic scenarios only.
+## Twilio pilot
 
-Production requires authenticated webhooks, tenant authorization, persistent atomic reservations, verified addresses, approved escalation policies, bridge outcomes and monitored test calls. Never use this demo for real appointments or emergencies.
+Host server.js behind HTTPS with a persistent working directory. Static hosting only supports the browser demo. Configure these environment variables outside Git.
+
+| Variable | Purpose |
+|---|---|
+| PUBLIC_URL | Exact external HTTPS origin without trailing slash |
+| TWILIO_AUTH_TOKEN | Account token used for webhook signature validation |
+| AIR_TRANSFER, BAY_TRANSFER | Separate E.164 team numbers. Missing destinations fall back to callback consent |
+| TIME_ZONE | Business IANA timezone, defaults to UTC |
+| HOST, PORT | Defaults to 127.0.0.1 and 3000 |
+
+Point each Twilio number's incoming voice POST to /voice/air/0 or /voice/bay/0 on that origin. Preserve the original path and form fields at the proxy. Gather captures speech and Dial attempts a bridge. Test answered, busy and rejected calls with controlled numbers before rollout.
+
+The jobs table in desk.sqlite is the local schedule and callback queue. Inspect it on the server with a SQLite client using SELECT * FROM jobs ORDER BY rowid DESC. The calls table retains webhook responses and unfinished sessions. Protect the volume, restrict access and implement retention before collecting personal data. No recordings are created by this code.
+
+This pilot assumes fixed next-day slots every day and one transfer destination per trade. Replace sample business details and staffing in desk.js before use. Confirm timezone, service area, address and caller ID handling, emergency routing and staffing with the operator. No external calendar sync, callback notifications or automatic outbound calls. The team must monitor the queue. Do not expose the repository or database as a public web root.
+

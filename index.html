@@ -6,10 +6,10 @@
 </style>
 <header><nav><b>Fieldline</b><small>Datawebify &nbsp; / &nbsp; Interactive demo</small></nav></header>
 <main><h1>Plumbing & HVAC receptionist</h1>
-<p>Try a service call, request a person or see what happens when nobody picks up.</p>
+<p>Start a voice call or type a service request. Use fictional details only.</p>
 <div class="row"><select id="firm" aria-label="Business"><option value="bay">Bayline Plumbing</option><option value="air">Summit Air · HVAC</option></select>
 <select id="mode" aria-label="Call conditions"><option value="day">Office hours</option><option value="night">After hours</option><option value="missed">After hours · No answer</option><option value="offline">Calendar offline</option></select>
-<button id="new">New call</button><label><input type="checkbox" id="voice"> Read replies aloud</label></div>
+<button class="primary" id="talk">Start voice call</button><button id="new">New call</button><label><input type="checkbox" id="voice"> Read replies aloud</label></div>
 <article><section><div class="row"><h2 id="agent"></h2><span id="status"></span></div>
 <div id="chat" role="log"></div><div id="chips" class="row"></div>
 <form><input id="input" aria-label="Caller message" maxlength="200" placeholder="Type a caller response" required><button type="button" id="mic">Speak</button><button class="primary" id="send">Send</button></form>
@@ -40,19 +40,46 @@ function draw(r){
  el("chips").replaceChildren();
  for(const t of choices[r.stage]||["Start another call"])add(el("chips"),"button",t).onclick=()=>r.done?start():send(t);
  for(const id of ["send","input","mic"])el(id).disabled=r.done;
- if(el("voice").checked && window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(r.text))}
+ speak(r)
 }
-function start(){recognition?.abort();window.speechSynthesis?.cancel();el("input").value="";call=desk(key(),ledger,el("mode").value,++count);draw(call.greeting)}
-function send(t){if(t.trim()){el("input").value="";draw(call.turn(t))}}
+function start(voice=false){stopVoice();handsFree=voice===true;el("talk").textContent=handsFree?"End voice call":"Start voice call";window.speechSynthesis?.cancel();el("input").value="";call=desk(key(),ledger,el("mode").value,++count);draw(call.greeting)}
+function send(t){if(t.trim()){silence();el("input").value="";draw(call.turn(t))}}
 el("new").onclick=el("firm").onchange=el("mode").onchange=start;
 document.querySelector("form").onsubmit=e=>{e.preventDefault();send(el("input").value)};
-el("voice").onchange=()=>{if(!el("voice").checked)window.speechSynthesis?.cancel()};
+el("voice").onchange=()=>{if(!handsFree&&!el("voice").checked)window.speechSynthesis?.cancel()};
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-el("mic").hidden=!Recognition;
-el("mic").onclick=()=>{
- const active=call;window.speechSynthesis?.cancel();recognition=new Recognition();recognition.lang="en-US";
- recognition.onresult=e=>{if(active===call)send(e.results[0][0].transcript.replace(/(a|p)\.m\./ig,"$1m"))};
- recognition.onerror=()=>el("note").textContent="Speech unavailable. Type or choose a reply instead.";
- recognition.onend=()=>el("mic").textContent="Speak";recognition.start();el("mic").textContent="Listening…"
-};start()
+
+let handsFree=false,epoch=0
+const hint=el("note").textContent
+function silence(){
+ epoch++; recognition?.abort();recognition=null;window.speechSynthesis?.cancel()
+ el("mic").textContent="Speak"
+}
+function stopVoice(message=hint){
+ handsFree=false;silence();el("talk").textContent="Start voice call";el("note").textContent=message
+}
+function speak(r){
+ if(!(handsFree||el("voice").checked)||!window.speechSynthesis)return
+ const token=epoch,u=new SpeechSynthesisUtterance(r.text)
+ u.lang="en-US"
+ u.onend=()=>{if(token===epoch&&handsFree){if(r.done)stopVoice();else listen()}}
+ u.onerror=()=>{if(token===epoch)stopVoice("Audio unavailable. Continue by typing.")}
+ speechSynthesis.speak(u)
+}
+function listen(){
+ silence()
+ const token=epoch
+ recognition=new Recognition();recognition.lang="en-US"
+ recognition.onresult=e=>{if(token===epoch)send(e.results[0][0].transcript)}
+ recognition.onerror=recognition.onend=()=>{if(token===epoch)stopVoice("Microphone paused. Press Speak to retry or type a reply.")}
+ el("mic").textContent="Listening…"
+ try{recognition.start()}catch{stopVoice("Microphone unavailable. Type a reply.")}
+}
+el("mic").hidden=!Recognition
+el("talk").hidden=!Recognition||!window.speechSynthesis; if(el("talk").hidden)el("note").textContent="Speech recognition unavailable here. Try Chrome or Edge, or type your reply."
+el("talk").onclick=()=>handsFree?stopVoice():start(true)
+el("mic").onclick=()=>recognition?stopVoice():listen()
+window.addEventListener("pagehide",()=>stopVoice())
+start()
 </script></html>
+
