@@ -30,7 +30,7 @@ function desk(key, ledger=[], mode="day", id="1",live=false) {
     if(!choices.length)return handoff();
     return say("Tomorrow I have "+choices.join(", ")+". Which time works for you?","Select time","Availability checked");
   }
-  function turn(input){
+  function turn(input,intent){
     if(end)return {text:transcript.at(-1)[1],stage,log:[...log],ref,done:true};
     let t=String(input).trim().slice(0,200); transcript.push(["Caller",t]);
     const yes=/^(yes|sure|correct|please do|confirm|ok|okay|go ahead)\b/i.test(t);
@@ -49,7 +49,7 @@ function desk(key, ledger=[], mode="day", id="1",live=false) {
     }
     if(no && stage!=="Intake")return say("I’ve stopped the booking. Nothing was scheduled.","Closed","No write",true);
     if(stage==="Intake"){
-      if(classify(t)!==key && !(key==="air"?/\b(ac|a\/c|hvac|air condition\w*|furnace|heat\w*|cool\w*|thermostat)\b/i:/plumb|drain|sink|pipe|tap|toilet|faucet|water heater|leak/i).test(t))
+      if(intent!==key && classify(t)!==key && !(key==="air"?/\b(ac|a\/c|hvac|air condition\w*|furnace|heat\w*|cool\w*|thermostat)\b/i:/plumb|drain|sink|pipe|tap|toilet|faucet|water heater|leak/i).test(t))
         return say("We handle "+f.trade+" service. Please describe the issue or ask for a person.",stage);
       issue=t;return say("What’s the service address?"+(live?"":" Please use a fictional address for this demo."),"Address","Service matched");
     }

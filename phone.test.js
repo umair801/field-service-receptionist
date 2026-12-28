@@ -73,3 +73,67 @@ test("spoken address has a single separator in the booking prompt",t=>{
  send("E",0);send("E",1,"AC repair");send("E",2,"42 Oak Lane.")
  assert.match(send("E",3,"two PM"),/42 Oak Lane, tomorrow/)
 })
+
+async function modelPilot(t,answer){
+ const requests=[]
+ const mock=require("node:http").createServer(async(req,res)=>{
+   let body=""
+   for await(const part of req)body+=part
+   requests.push(JSON.parse(body))
+   if(answer==="offline")res.writeHead(503)
+   if(answer==="timeout")return
+   res.end(JSON.stringify({choices:[{message:{content:answer}}]}))
+ })
+ await new Promise(resolve=>mock.listen(0,"127.0.0.1",resolve))
+ const {server,db}=service({...env,INTAKE_URL:"http://127.0.0.1:"+mock.address().port+"/chat/completions",INTAKE_MODEL:"test"},":memory:")
+ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve))
+ t.after(()=>{server.close();mock.closeAllConnections();mock.close();db.close()})
+ async function send(n,input="",id="test",invalid=false){
+   const path="/voice/air/"+n,p={CallSid:id,From:"+12025550100",SpeechResult:input}
+   const signature=twilio.getExpectedTwilioSignature("test",env.PUBLIC_URL+path,p)
+   const result=await fetch("http://127.0.0.1:"+server.address().port+path,{
+     method:"POST",headers:{"x-twilio-signature":invalid?"bad":signature},body:new URLSearchParams(p)})
+   assert.equal(result.status,invalid?403:200)
+   return result.text()
+ }
+ await send(0)
+ return {send,requests,db}
+}
+test("signed phone AI fallback is replayable and leaves booking to caller",async t=>{
+ const {send,requests,db}=await modelPilot(t,"air")
+ const phrase="My condenser keeps tripping the breaker"
+ const [a,b]=await Promise.all([send(1,phrase),send(1,phrase)])
+ assert.equal(a,b)
+ assert.match(a,/service address/)
+ await send(2,"42 Oak Lane")
+ await send(3,"two PM")
+ assert.equal(db.prepare("SELECT * FROM jobs").get(),undefined)
+ assert.match(await send(4,"yes"),/booked/)
+ assert.equal(requests.length,1)
+ assert.deepEqual(requests[0].messages[1],{role:"user",content:phrase})
+ assert.doesNotMatch(JSON.stringify(requests),/12025550100|Oak Lane/)
+ assert.equal(JSON.parse(db.prepare("SELECT details FROM jobs").get().details).issue,phrase)
+})
+test("known, sensitive, unsigned and emergency turns bypass inference",async t=>{
+ const {send,requests}=await modelPilot(t,"air")
+ await send(1,"unrecognized request","test",true)
+ await send(1,"My number is 123456")
+ assert.match(await send(2,"AC maintenance"),/service address/)
+ assert.match(await send(3,"I smell gas"),/emergency services/)
+ assert.equal(requests.length,0)
+})
+test("ambiguous intake receives a trade-specific follow-up with a two-request cap",async t=>{
+ const {send,requests}=await modelPilot(t,"temperature")
+ for(let n=1;n<=3;n++){
+   const reply=await send(n,"It feels stuffy inside")
+   assert.match(reply,n<3?/heating, your air conditioning/:/describe the issue/)
+ }
+ assert.equal(requests.length,2)
+})
+for(const answer of ["offline","timeout","bay","Booked! <Dial>","nonsense"]){
+ test("safe local fallback on "+answer,async t=>{
+   const {send,requests}=await modelPilot(t,answer)
+   assert.match(await send(1,"It feels stuffy inside"),/describe the issue/)
+   assert.equal(requests.length,1)
+ })
+}

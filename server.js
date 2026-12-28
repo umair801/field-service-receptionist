@@ -13,7 +13,9 @@ function service(env=process.env,file="desk.sqlite"){
    const parts=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:zone,year:"numeric",month:"numeric",day:"numeric"}).formatToParts().map(p=>[p.type,p.value]))
    return new Date(Date.UTC(+parts.year,parts.month-1,+parts.day+1)).toISOString().slice(0,10)
  }
- function respond(path,p,signature){
+ const {eligible,infer,clarify}=require("./intake")
+ const pending=new Map()
+ function respond(path,p,signature,intent){
    const match=/^\/voice\/(air|bay)\/(\d+)$/.exec(path)
    if(!match||!env.TWILIO_AUTH_TOKEN||!env.PUBLIC_URL||!signature||
       !twilio.validateRequest(env.TWILIO_AUTH_TOKEN,signature,env.PUBLIC_URL+path,p)||!p.CallSid)return null
@@ -26,9 +28,9 @@ function service(env=process.env,file="desk.sqlite"){
      if(n!==s.responses.length||s.done)throw Error("Unexpected turn")
      const xml=new twilio.twiml.VoiceResponse(),action="/voice/"+key+"/"+(n+1)
      const ledger=[],call=desk(key,ledger,"day",p.CallSid,true)
-     function step({input,taken}){
+     function step({input,taken,intent}){
        ledger.splice(0,ledger.length,...taken)
-       return call.turn(input)
+       return clarify(call.turn(input,intent),key,intent)
      }
      let r=call.greeting
      for(const turn of s.turns)r=step(turn)
@@ -51,8 +53,22 @@ function service(env=process.env,file="desk.sqlite"){
      }else if(n){
        s.quiet=0
        const taken=db.prepare("SELECT business AS key,slot FROM jobs WHERE business=? AND day=? AND slot IS NOT NULL").all(key,s.day)
-       const turn={input,taken}
-       s.turns.push(turn);r=step(turn)
+       const turn={input,taken,intent}
+       const intake=r.stage==="Intake"
+       r=step(turn)
+       if(intake && r.stage==="Intake" && !intent && env.INTAKE_URL && env.INTAKE_MODEL &&
+          eligible(input) && s.turns.filter(t=>t.intent).length<2){
+         // Release the write lock before inference and recheck state on return.
+         db.exec("ROLLBACK")
+         const request=id+":"+n
+         if(!pending.has(request)){
+           pending.set(request,infer(env,input)
+             .then(label=>respond(path,p,signature,label))
+             .finally(()=>pending.delete(request)))
+         }
+         return pending.get(request)
+       }
+       s.turns.push(turn)
        job=ledger.find(j=>j.ref===id)
        if(job?.kind==="Transfer requested"){
          s.issue=job.issue;s.urgent=job.urgent;job=null
@@ -92,7 +108,7 @@ function service(env=process.env,file="desk.sqlite"){
      let body=""
      req.setEncoding("utf8")
      for await(const chunk of req){body+=chunk;if(body.length>32768)throw Error("Size")}
-     const xml=respond(req.url,Object.fromEntries(new URLSearchParams(body)),req.headers["x-twilio-signature"])
+     const xml=await respond(req.url,Object.fromEntries(new URLSearchParams(body)),req.headers["x-twilio-signature"])
      res.writeHead(xml?200:403,{"Content-Type":"text/xml","Cache-Control":"no-store"});res.end(xml||"")
    }catch{res.writeHead(400);res.end()}
  })
