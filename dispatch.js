@@ -4,6 +4,7 @@ const fs=require("node:fs")
 function dispatch(db,env){
   db.exec("CREATE TABLE IF NOT EXISTS resolved(ref TEXT PRIMARY KEY REFERENCES jobs(ref), finished TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
   const calendar=require("./calendar").calendar(db,env)
+  const statuses=db.prepare("SELECT channel,status FROM alerts WHERE ref=?")
   const queue=db.prepare("SELECT j.*,r.finished FROM jobs j LEFT JOIN resolved r ON j.ref=r.ref WHERE j.business=? ORDER BY r.finished IS NOT NULL, json_extract(j.details,'$.urgent') DESC,j.rowid DESC")
   const finish=db.prepare("INSERT OR IGNORE INTO resolved(ref) SELECT ref FROM jobs WHERE business=? AND ref=? AND json_extract(details,'$.kind')='Callback'")
   return (req,res)=>{
@@ -33,7 +34,7 @@ function dispatch(db,env){
         const token=calendar.token(business)
         return res.end(JSON.stringify({path:token?"/dispatch/feed/"+business+"/"+token+".ics":null}))
       }
-      return res.end(JSON.stringify(queue.all(business).map(j=>({...j,details:JSON.parse(j.details)}))))
+      return res.end(JSON.stringify(queue.all(business).map(j=>({...j,alerts:statuses.all(j.ref),details:JSON.parse(j.details)}))))
     }
     if(req.method==="POST"&&ref){
       res.writeHead(finish.run(business,ref).changes?204:409)

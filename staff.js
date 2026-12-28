@@ -25,6 +25,7 @@ function draw(){
     if(d.urgent&&!job.finished)card.className="urgent"
     add("h2",(d.urgent?"Urgent · ":"")+(job.slot?job.day+" · "+job.slot:"Callback")+" · "+(job.phone||"No caller ID"))
     add("p",[d.issue,d.address].filter(Boolean).join(" · ")||"Caller requested staff assistance")
+    if(job.alerts?.length)add("p",job.alerts.map(a=>a.channel.toUpperCase()+" · "+a.status).join(" / "))
     if(job.finished)add("small","Completed "+job.finished+" UTC")
     else if(!job.slot)add("button","Mark callback complete").onclick=e=>{
       e.target.disabled=true

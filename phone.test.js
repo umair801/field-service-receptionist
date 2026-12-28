@@ -174,3 +174,52 @@ test("subscription and staff exports isolate business visits and omit caller dat
  assert.equal((await fetch(url+path)).status,404)
  assert.equal((await fetch(url+"/dispatch/air/visits.ics",auth)).status,200)
 })
+
+function notificationPilot(t,overrides={}){
+ const calls=[]
+ const config={...env,STAFF_ALERTS:"enabled",AIR_ALERT_EMAIL:"air@example.org",BAY_ALERT_EMAIL:"bay@example.org",
+   AIR_ALERT_SMS:"+12025550188",TWILIO_SMS_FROM:"+12025550199",TWILIO_ACCOUNT_SID:"AC"+"1".repeat(32),
+   RESEND_API_KEY:"mock",ALERT_FROM:"dispatch@example.org",...overrides}
+ const {respond,db,alerts}=service(config,":memory:",async(url,options)=>{
+   calls.push({url,body:String(options.body)})
+   if(url.includes("twilio"))throw Error("simulated timeout")
+   return Response.json({id:"mock-email"})
+ })
+ t.after(()=>db.close())
+ function say(key,n,SpeechResult=""){
+   const path="/voice/"+key+"/"+n,p={CallSid:"CA"+key,From:"+12025550100",SpeechResult}
+   return respond(path,p,twilio.getExpectedTwilioSignature("test",env.PUBLIC_URL+path,p))
+ }
+ return {say,db,alerts,calls}
+}
+test("booking queues once, omits caller details and survives provider timeout",async t=>{
+ const {say,db,alerts,calls}=notificationPilot(t)
+ ;["","AC tune-up","42 Oak Lane","2 PM"].forEach((v,n)=>say("air",n,v))
+ assert.equal(await alerts.next(),false)
+ assert.match(say("air",4,"yes"),/booked/)
+ say("air",4,"yes")
+ await alerts.next();await alerts.next()
+ assert.equal(await alerts.next(),false)
+ assert.equal(calls.length,2)
+ assert.deepEqual(JSON.parse(calls[0].body).to,["air@example.org"])
+ assert.equal(new URLSearchParams(calls[1].body).get("To"),"+12025550188")
+ assert.doesNotMatch(JSON.stringify(calls),/12025550100|Oak|tune-up/)
+ assert.deepEqual(db.prepare("SELECT status FROM alerts ORDER BY channel").all().map(a=>a.status),["accepted","review"])
+ assert.equal(db.prepare("SELECT slot FROM jobs").get().slot,"2 PM")
+})
+test("urgent callback alerts only the configured plumbing recipient",async t=>{
+ const {say,alerts,calls}=notificationPilot(t)
+ say("bay",0);say("bay",1,"pipe burst")
+ assert.equal(await alerts.next(),false)
+ say("bay",2,"yes")
+ await alerts.next()
+ assert.equal(await alerts.next(),false)
+ assert.deepEqual(JSON.parse(calls[0].body).to,["bay@example.org"])
+ assert.match(calls[0].body,/Urgent callback/)
+})
+test("disabled alerts never send or queue",async t=>{
+ const {say,alerts,db}=notificationPilot(t,{STAFF_ALERTS:"off"})
+ say("bay",0);say("bay",1,"pipe burst");say("bay",2,"yes")
+ assert.equal(await alerts.next(),false)
+ assert.equal(db.prepare("SELECT * FROM alerts").get(),undefined)
+})

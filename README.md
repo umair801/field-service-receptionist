@@ -60,3 +60,15 @@ Set TIME_ZONE to the business IANA time zone before taking calls. It defaults to
 To enable subscriptions, configure separate random AIR_CALENDAR_TOKEN and BAY_CALENDAR_TOKEN values on the server. Generate each independently using the 32-byte hex command in the staff section. Never reuse staff or provider credentials. Restart the server. Sign in over HTTPS, choose Bookings, copy the private subscription link and add it by URL in an approved calendar client. The calendar service must be able to reach /dispatch/feed/ over HTTPS. Keep the remaining staff routes restricted.
 
 Anyone with the URL can read the corresponding schedule. Exclude feed paths from proxy and analytics logs. Remove or rotate the affected token and restart to revoke future access. Previously downloaded copies remain available. Refresh timing depends on the subscribing client.
+
+## Optional staff alerts
+
+The Node server queues one alert per configured channel for each new confirmed phone booking or consented callback. Browser practice sessions do not send alerts. Staff receive the business, event type and booked date/time or callback urgency. Caller contact details, addresses and descriptions stay out of these messages.
+
+Configure server environment variables only. Use approved staff recipients and verified senders. Provider charges may apply.
+
+- Email uses RESEND_API_KEY, ALERT_FROM (plain email address), and AIR_ALERT_EMAIL or BAY_ALERT_EMAIL.
+- SMS uses TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_SMS_FROM and AIR_ALERT_SMS or BAY_ALERT_SMS. Use E.164 numbers.
+- Set STAFF_ALERTS=enabled and restart npm start to activate delivery. Missing or invalid settings can leave a channel unconfigured. Check both businesses using test destinations before relying on alerts.
+
+Refresh dispatch to check the latest status. No status means no alert was queued. The SQLite worker processes pending rows one at a time. Accepted means the provider acknowledged submission. Delivery to the recipient is unverified. Resolved callbacks are skipped. Review means the request failed, timed out or the destination changed. Check provider logs before manually following up. Rows left sending after interruption also require review. No automatic retry occurs for uncertain submissions. Disabling the worker pauses queued messages until re-enabled. Protect the database, which stores staff destinations.

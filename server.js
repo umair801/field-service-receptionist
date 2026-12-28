@@ -5,9 +5,10 @@ const fs=require("node:fs")
 const twilio=require("twilio")
 const {desk}=require("./desk")
 
-function service(env=process.env,file="desk.sqlite"){
+function service(env=process.env,file="desk.sqlite",request=fetch){
  const db=new DatabaseSync(file)
  db.exec("PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY,state TEXT); CREATE TABLE IF NOT EXISTS jobs(ref TEXT PRIMARY KEY, business TEXT, day TEXT, slot TEXT, phone TEXT, details TEXT, UNIQUE(business,day,slot))")
+ const alerts=require("./notifications").notifications(db,env,request)
  const zone=env.TIME_ZONE||"UTC"
  function tomorrow(){
    const parts=Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:zone,year:"numeric",month:"numeric",day:"numeric"}).formatToParts().map(p=>[p.type,p.value]))
@@ -84,6 +85,7 @@ function service(env=process.env,file="desk.sqlite"){
          {text:"I cannot receive your caller ID. Please call back during business hours.",done:true}
      }
      if(job)db.prepare("INSERT INTO jobs VALUES(?,?,?,?,?,?)").run(id,key,s.day,job.slot||null,s.phone,JSON.stringify(job))
+     if(job)alerts.queue(id,key)
      if(!s.dial){
        if(r.done){xml.say(r.text);xml.hangup();s.done=true}
        else xml.gather({action,input:"speech",speechTimeout:"auto",actionOnEmptyResult:true,timeout:6}).say(r.text)
@@ -112,7 +114,8 @@ function service(env=process.env,file="desk.sqlite"){
      res.writeHead(xml?200:403,{"Content-Type":"text/xml","Cache-Control":"no-store"});res.end(xml||"")
    }catch{res.writeHead(400);res.end()}
  })
- return {server,db,respond}
+ if(require.main===module)alerts.start(server)
+ return {server,db,respond,alerts}
 }
 module.exports={service}
 if(require.main===module)service().server.listen(Number(process.env.PORT||3000),process.env.HOST||"127.0.0.1")
