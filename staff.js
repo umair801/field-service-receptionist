@@ -2,6 +2,7 @@
 const $=selector=>document.querySelector(selector)
 let token="",base="",rows=[],generation=0
 function logout(message="Signed out."){
+  $("#calendar").hidden=true
   generation++;token="";base="";rows=[]
   $("#list").replaceChildren()
   $("#token").value=""
@@ -11,6 +12,7 @@ function logout(message="Signed out."){
 }
 function draw(){
   const list=$("#list"),view=$("#filter").value
+  $("#calendar").hidden=view!=="visits"
   list.replaceChildren()
   for(const job of rows){
     const d=job.details
@@ -63,3 +65,41 @@ $("#refresh").onclick=()=>load()
 $("#filter").onchange=draw
 $("#logout").onclick=()=>logout()
 window.addEventListener("pagehide",()=>logout())
+
+async function calendarAction(copy){
+  const id=generation
+  try{
+    const response=await fetch(base+(copy?"/subscription":"/visits.ics"),{
+      headers:{Authorization:"Bearer "+token},redirect:"error"
+    })
+    if(id!==generation)return
+    if(response.status===401)return logout("Access expired. Please sign in again.")
+    if(!response.ok)throw Error()
+    if(copy){
+      const {path}=await response.json()
+      if(id!==generation)return
+      if(!path){
+        $("#message").textContent="Subscriptions are disabled. Download a calendar file instead."
+        return
+      }
+      if(location.protocol!=="https:"){
+        $("#message").textContent="Use the HTTPS staff site to copy a private link."
+        return
+      }
+      await navigator.clipboard.writeText(location.origin+path)
+      if(id===generation)$("#message").textContent="Private link copied. Subscribe by URL in your calendar app."
+    }else{
+      const blob=await response.blob()
+      if(id!==generation)return
+      const link=document.createElement("a")
+      link.href=URL.createObjectURL(blob)
+      link.download=base.split("/").pop()+"-visits.ics"
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+    }
+  }catch{
+    if(id===generation)$("#message").textContent="Calendar action failed. Check your connection and browser permissions."
+  }
+}
+$("#export").onclick=()=>calendarAction(false)
+$("#subscribe").onclick=()=>calendarAction(true)

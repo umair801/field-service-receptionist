@@ -137,3 +137,40 @@ for(const answer of ["offline","timeout","bay","Booked! <Dial>","nonsense"]){
    assert.equal(requests.length,1)
  })
 }
+
+test("calendar uses local daylight offsets and supports half-hour zones",()=>{
+ const {startTime}=require("./calendar")
+ assert.equal(startTime("2027-01-02","2 PM","America/New_York"),Date.parse("2027-01-02T19:00Z"))
+ assert.equal(startTime("2027-07-02","2 PM","America/New_York"),Date.parse("2027-07-02T18:00Z"))
+ assert.equal(startTime("2027-07-02","9 AM","Asia/Kolkata"),Date.parse("2027-07-02T03:30Z"))
+})
+test("subscription and staff exports isolate business visits and omit caller data",async t=>{
+ const key="a".repeat(40),secret="s".repeat(40)
+ const config={AIR_STAFF_TOKEN:key,AIR_CALENDAR_TOKEN:secret,TIME_ZONE:"America/New_York",VISIT_MINUTES:"90"}
+ const {server,db}=service(config,":memory:")
+ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve))
+ t.after(()=>{server.close();db.close()})
+ const insert=db.prepare("INSERT INTO jobs VALUES(?,?,?,?,?,?)")
+ for(const [id,business,slot] of [["air-one","air","2 PM"],["bay-two","bay","1 PM"],["air-three","air",null]]){
+   insert.run(id,business,"2027-07-02",slot,"+12025550123",JSON.stringify({kind:slot?"Booked":"Callback",address:"42 Oak Lane",issue:"leak"}))
+ }
+ const url="http://127.0.0.1:"+server.address().port
+ const auth={headers:{Authorization:"Bearer "+key}}
+ assert.equal((await fetch(url+"/dispatch/air/visits.ics")).status,401)
+ assert.equal((await fetch(url+"/dispatch/bay/subscription",auth)).status,401)
+ const {path}=await (await fetch(url+"/dispatch/air/subscription",auth)).json()
+ assert.equal((await fetch(url+path.replace("/air/","/bay/"))).status,404)
+ assert.equal((await fetch(url+path.replace(secret,key))).status,404)
+ const result=await fetch(url+path)
+ assert.match(result.headers.get("content-type"),/text\/calendar/)
+ assert.equal(result.headers.get("cache-control"),"no-store")
+ const text=await result.text()
+ assert.equal(text.match(/BEGIN:VEVENT/g).length,1)
+ assert.match(text,/DTSTART:20270702T180000Z\r\nDTEND:20270702T193000Z/)
+ assert.doesNotMatch(text,/Bayline|Oak Lane|1202555|leak|air-one/)
+ const download=await (await fetch(url+"/dispatch/air/visits.ics",auth)).text()
+ assert.equal(text.match(/UID:.+/)[0],download.match(/UID:.+/)[0])
+ delete config.AIR_CALENDAR_TOKEN
+ assert.equal((await fetch(url+path)).status,404)
+ assert.equal((await fetch(url+"/dispatch/air/visits.ics",auth)).status,200)
+})

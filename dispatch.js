@@ -3,6 +3,7 @@ const fs=require("node:fs")
 
 function dispatch(db,env){
   db.exec("CREATE TABLE IF NOT EXISTS resolved(ref TEXT PRIMARY KEY REFERENCES jobs(ref), finished TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+  const calendar=require("./calendar").calendar(db,env)
   const queue=db.prepare("SELECT j.*,r.finished FROM jobs j LEFT JOIN resolved r ON j.ref=r.ref WHERE j.business=? ORDER BY r.finished IS NOT NULL, json_extract(j.details,'$.urgent') DESC,j.rowid DESC")
   const finish=db.prepare("INSERT OR IGNORE INTO resolved(ref) SELECT ref FROM jobs WHERE business=? AND ref=? AND json_extract(details,'$.kind')='Callback'")
   return (req,res)=>{
@@ -14,9 +15,10 @@ function dispatch(db,env){
       res.setHeader("Content-Type",(script?"text/javascript":"text/html")+"; charset=utf-8")
       return res.end(fs.readFileSync(__dirname+(script?"/staff.js":"/staff.html")))
     }
-    const path=/^\/dispatch\/(air|bay)(?:\/([A-Za-z0-9-]+)\/complete)?$/.exec(req.url)
+    if(req.url.startsWith("/dispatch/feed/"))return calendar.subscribe(req,res)
+    const path=/^\/dispatch\/(air|bay)(?:\/([A-Za-z0-9-]+)\/complete|\/(visits\.ics|subscription))?$/.exec(req.url)
     if(!path){res.writeHead(404);return res.end()}
-    const [,business,ref]=path
+    const [,business,ref,action]=path
     const key=env[business.toUpperCase()+"_STAFF_TOKEN"]
     const provided=Buffer.from(req.headers.authorization||"")
     const expected=Buffer.from("Bearer "+key)
@@ -25,7 +27,12 @@ function dispatch(db,env){
       res.writeHead(401);return res.end()
     }
     if(req.method==="GET"&&!ref){
+      if(action==="visits.ics")return calendar.feed(business,res)
       res.setHeader("Content-Type","application/json")
+      if(action==="subscription"){
+        const token=calendar.token(business)
+        return res.end(JSON.stringify({path:token?"/dispatch/feed/"+business+"/"+token+".ics":null}))
+      }
       return res.end(JSON.stringify(queue.all(business).map(j=>({...j,details:JSON.parse(j.details)}))))
     }
     if(req.method==="POST"&&ref){

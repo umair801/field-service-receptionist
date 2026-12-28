@@ -50,3 +50,13 @@ Omit INTAKE_URL to disable inference. The endpoint must accept model, messages, 
 Each call allows two model requests with a 2.2 second timeout each. Failures return to local prompts. Only the unmatched intake utterance (up to 200 characters) is sent with the classification instruction. The server excludes caller ID, prior turns and later booking stages. The basic filter skips digits and some contact phrases, but callers can volunteer personal information in free speech. Use an approved provider with appropriate privacy controls before enabling this for real calls.
 
 The automated integration tests use a local mock endpoint and signed synthetic webhooks. Validate real recognition accuracy and latency with controlled calls before deployment.
+
+## Calendar export and subscription
+
+In the Node staff dashboard, choose Bookings and Download calendar for a one-time iCalendar (.ics) snapshot. Subscription is optional. Both options show all confirmed phone visits for that business, including past visits. Events include the business and time, with no caller information. Use the dashboard for addresses. Callbacks and browser practice sessions are excluded.
+
+Set TIME_ZONE to the business IANA time zone before taking calls. It defaults to UTC and is shared by both businesses. Changing it will reinterpret existing appointment times. VISIT_MINUTES controls displayed duration (default 60, integer 1–180). It does not change the fixed slot schedule. The feed is one-way. External calendar edits and busy periods do not affect availability in Fieldline.
+
+To enable subscriptions, configure separate random AIR_CALENDAR_TOKEN and BAY_CALENDAR_TOKEN values on the server. Generate each independently using the 32-byte hex command in the staff section. Never reuse staff or provider credentials. Restart the server. Sign in over HTTPS, choose Bookings, copy the private subscription link and add it by URL in an approved calendar client. The calendar service must be able to reach /dispatch/feed/ over HTTPS. Keep the remaining staff routes restricted.
+
+Anyone with the URL can read the corresponding schedule. Exclude feed paths from proxy and analytics logs. Remove or rotate the affected token and restart to revoke future access. Previously downloaded copies remain available. Refresh timing depends on the subscribing client.
