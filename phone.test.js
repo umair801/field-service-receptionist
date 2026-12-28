@@ -42,3 +42,34 @@ test("reject unsigned calls and stop emergency bookings",t=>{
  assert.match(send("D",1,"It smells like gas"),/emergency services/)
 })
 
+
+test("staff access is isolated and completion applies only to callbacks",async t=>{
+ const air="a".repeat(40),bay="b".repeat(40)
+ const {server,db}=service({...env,AIR_STAFF_TOKEN:air,BAY_STAFF_TOKEN:bay},":memory:")
+ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve))
+ t.after(()=>{server.close();db.close()})
+ const url="http://127.0.0.1:"+server.address().port+"/dispatch/"
+ function request(path,key){
+   return fetch(url+path,{method:path.includes("/")?"POST":"GET",headers:{Authorization:"Bearer "+key}})
+ }
+ const insert=db.prepare("INSERT INTO jobs VALUES(?,?,?,?,?,?)")
+ insert.run("air-C","air","2027-01-01",null,"+12025550101",'{"kind":"Callback","urgent":true}')
+ insert.run("air-B","air","2027-01-01","2 PM","+12025550102",'{"kind":"Booked"}')
+ assert.equal((await request("air","")).status,401)
+ assert.equal((await request("air",bay)).status,401)
+ assert.deepEqual(await (await request("bay",bay)).json(),[])
+ assert.equal((await request("bay/air-C/complete",bay)).status,409)
+ assert.equal((await request("air/air-B/complete",air)).status,409)
+ assert.equal((await request("air/air-C/complete",air)).status,204)
+ assert.equal((await request("air/air-C/complete",air)).status,409)
+ const res=await request("air",air)
+ assert.equal(res.headers.get("cache-control"),"no-store")
+ const [visit,callback]=await res.json()
+ assert.equal(visit.slot,"2 PM")
+ assert.ok(callback.finished)
+})
+test("spoken address has a single separator in the booking prompt",t=>{
+ const {send}=setup(t)
+ send("E",0);send("E",1,"AC repair");send("E",2,"42 Oak Lane.")
+ assert.match(send("E",3,"two PM"),/42 Oak Lane, tomorrow/)
+})

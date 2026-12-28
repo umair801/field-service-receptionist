@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch | Fieldline</title>
+<style>
+body{margin:0;background:#f4f7f5;color:#153839;font:16px/1.5 system-ui}
+header{background:#143c3d;color:white;padding:16px 5%;font-weight:650}
+main{max-width:920px;margin:40px auto;padding:0 5%}
+form,nav{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button,input,select{font:inherit;border:1px solid #bbcec9;border-radius:9px;background:white;color:inherit;padding:10px 14px;max-width:100%;box-sizing:border-box}
+button{background:#14645a;color:white;cursor:pointer}button:disabled{opacity:.6}
+article{border:1px solid #cfddd9;background:white;border-radius:14px;padding:18px;margin:12px 0;overflow-wrap:anywhere}
+article.urgent{border-left:5px solid #b84017}h2{font-size:18px;margin:0}
+p{margin:8px 0 14px} [hidden]{display:none}small{color:#496a64}
+</style>
+<header>Fieldline &nbsp; / &nbsp; Staff</header>
+<main><h1>Dispatch desk</h1>
+<form id="login">
+<select id="business" aria-label="Business"><option value="bay">Bayline Plumbing</option><option value="air">Summit Air</option></select>
+<input id="token" type="password" placeholder="Staff access token" aria-label="Staff access token" required autocomplete="off">
+<button>Open queue</button></form>
+<nav hidden><strong id="name"></strong><select id="filter" aria-label="View"><option value="open">Open callbacks</option><option value="visits">Bookings</option><option value="history">Completed callbacks</option></select>
+<button id="refresh">Refresh</button><button id="logout">Sign out</button></nav>
+<p id="message" role="status">Sign in to review phone bookings and callbacks. Practice calls stay in the browser demo.</p>
+<section id="list"></section>
+</main><script src="/dispatch/ui.js"></script></html>

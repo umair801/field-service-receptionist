@@ -28,3 +28,11 @@ The jobs table in desk.sqlite is the local schedule and callback queue. Inspect 
 
 This pilot assumes fixed next-day slots every day and one transfer destination per trade. Replace sample business details and staffing in desk.js before use. Confirm timezone, service area, address and caller ID handling, emergency routing and staffing with the operator. No external calendar sync, callback notifications or automatic outbound calls. The team must monitor the queue. Do not expose the repository or database as a public web root.
 
+
+## Staff dispatch desk
+
+Run the Node server and open http://127.0.0.1:3000/dispatch locally. For a hosted installation, require HTTPS and restrict staff access at the reverse proxy. GitHub Pages serves only the public demo.
+
+Set BAY_STAFF_TOKEN and AIR_STAFF_TOKEN in the server environment to distinct random secrets, each at least 32 characters. Generate each separately with node -p "require('node:crypto').randomBytes(32).toString('hex')". Keep tokens outside the repository. A missing or short token disables access for that business. Identical tokens disable both. Restart the service after rotation.
+
+Select the business, enter its token and choose Open queue. Refresh manually for new calls. Mark a callback complete only after staff have handled it. This records a UTC completion time and moves the request to history without placing a call. Bookings remain read-only. Sign out on shared devices. Tokens are held in page memory. This pilot uses shared business access and has no individual staff audit trail.

@@ -79,8 +79,10 @@ function service(env=process.env,file="desk.sqlite"){
      return s.responses[n]
    }catch(e){db.exec("ROLLBACK");throw e}
  }
+ const staff=require('./dispatch').dispatch(db,env)
  const server=http.createServer(async(req,res)=>{
    try{
+     if(req.url.startsWith('/dispatch'))return staff(req,res)
      if(req.method==="GET"&&["/","/index.html","/desk.js"].includes(req.url)){
        const js=req.url==="/desk.js"
        res.setHeader("Content-Type",(js?"text/javascript":"text/html")+"; charset=utf-8")
@@ -98,5 +100,3 @@ function service(env=process.env,file="desk.sqlite"){
 }
 module.exports={service}
 if(require.main===module)service().server.listen(Number(process.env.PORT||3000),process.env.HOST||"127.0.0.1")
-
-

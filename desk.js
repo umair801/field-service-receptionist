@@ -55,7 +55,7 @@ function desk(key, ledger=[], mode="day", id="1",live=false) {
     }
     if(stage==="Address"){
       t=t.replace(/^(?:(?:my |the )?address is |it.s |at |i live at )/i,"");if(!/^\d+\s+.{3,}/.test(t))return say("Please give the street number and street name.",stage);
-      address=t;return offer();
+      address=t.replace(/[.,!? ]+$/,"");return offer();
     }
     if(stage==="Select time"){
       t=spokenTime(t);slot=available().find(s=>new RegExp("\\b"+s.replace(" ","\\s*")+"\\b","i").test(t));
