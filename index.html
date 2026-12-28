@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fieldline | Plumbing & HVAC receptionist</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f3;color:#142f32;font:16px/1.45 "Segoe UI",sans-serif}main,nav{max-width:1120px;margin:auto;padding:0 4%}header{background:#103334;color:white}nav,.row,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}nav{height:68px;justify-content:space-between}nav b{font-size:23px;letter-spacing:-1px}nav b:before{content:"ııIıı";color:#adf58c;margin-right:12px;letter-spacing:2px}small,label{font-size:13px;color:#52686a}nav small{color:#c1e6d6}h1{font-size:clamp(27px,4vw,42px);letter-spacing:-1.5px;margin:26px 0 4px;line-height:1.15}h2{font-size:18px;margin:0}p{margin:6px 0 18px}button,select,input{font:inherit;font-size:14px;border:1px solid #cad6d3;border-radius:9px;background:white;padding:10px 13px;color:inherit}button,select{cursor:pointer}button:hover{background:#dcf8da}button:focus-visible{outline:3px solid teal}.primary{background:#163e40;color:white;border-color:#163e40}.primary:hover{background:#255859}section,aside{background:white;border:1px solid #dbe4e1;border-radius:17px;padding:22px;min-width:0}article{display:grid;grid-template-columns:1.7fr 1fr;gap:18px;margin:18px 0}#chat{height:278px;overflow:auto;padding:12px 5px 8px 0;margin:10px 0;border-block:1px solid #eef2ef}.bubble{background:#eff4f2;border-radius:4px 14px 14px;padding:11px 14px;width:fit-content;max-width:90%;overflow-wrap:anywhere;margin-bottom:10px;font-size:15px}.Caller{margin-left:auto;background:#dff5d5;border-radius:14px 4px 14px 14px}.bubble b{display:block;font-size:12px;color:#38715c;margin-bottom:3px}#chips{min-height:56px;padding:5px 0 12px}#chips button{border-radius:30px;color:#10614d;font-size:13px;padding:8px 12px}input{flex:1;min-width:100px}#status{background:#c6f4ad;border-radius:25px;padding:5px 11px;font-size:13px;font-weight:600;margin-left:auto}#log div{padding:7px 0;font-size:15px}#log div:before{content:"✓";color:#208263;margin-right:10px}#log{margin:10px 0 18px}.label{font-size:11px;letter-spacing:1.5px;font-weight:700;color:#607775;margin:16px 0 6px}#jobs{font-size:14px;overflow-wrap:anywhere}#jobs div{border-top:1px solid #e7edeb;padding:9px 0}footer{margin:16px 0 32px}button:disabled{opacity:.5;cursor:default}@media(max-width:750px){article{grid-template-columns:1fr}section,aside{padding:15px}nav small{font-size:11px}}
+</style>
+<header><nav><b>Fieldline</b><small>Datawebify &nbsp; / &nbsp; Interactive demo</small></nav></header>
+<main><h1>Plumbing & HVAC receptionist</h1>
+<p>Try a service call, request a person or see what happens when nobody picks up.</p>
+<div class="row"><select id="firm" aria-label="Business"><option value="bay">Bayline Plumbing</option><option value="air">Summit Air · HVAC</option></select>
+<select id="mode" aria-label="Call conditions"><option value="day">Office hours</option><option value="night">After hours</option><option value="missed">After hours · No answer</option><option value="offline">Calendar offline</option></select>
+<button id="new">New call</button><label><input type="checkbox" id="voice"> Read replies aloud</label></div>
+<article><section><div class="row"><h2 id="agent"></h2><span id="status"></span></div>
+<div id="chat" role="log"></div><div id="chips" class="row"></div>
+<form><input id="input" aria-label="Caller message" maxlength="200" placeholder="Type a caller response" required><button type="button" id="mic">Speak</button><button class="primary" id="send">Send</button></form>
+<small id="note">Use fictional details only. Voice input may use your browser's speech service.</small></section>
+<aside><h2>Dispatch activity</h2><div class="label" id="ref"></div><div id="log"></div>
+<div class="label">TOMORROW · AVAILABLE</div><strong id="slots"></strong>
+<div class="label">SERVICE DESK · THIS SESSION</div><div id="jobs"></div></aside></article>
+<footer><small>Simulation only. Bookings stay in this tab. Transfers and callbacks do not contact anyone. Refresh to reset.</small></footer></main>
+<script src="desk.js"></script>
+<script>
+const el=id=>document.getElementById(id),key=()=>el("firm").value,ledger=[];
+let call,count=0,recognition;
+function add(target,tag,text,cls=""){
+ const item=document.createElement(tag);item.className=cls;item.textContent=text;target.append(item);return item
+}
+function draw(r){
+ const chat=el("chat"),f=firms[key()];chat.replaceChildren();
+ for(const [who,text] of call.transcript){
+ const b=add(chat,"div","","bubble "+who);add(b,"b",who==="Agent"?f.desk:"You");b.append(text)}
+ chat.scrollTop=chat.scrollHeight;el("status").textContent=r.stage;
+ el("ref").textContent="CALL "+r.ref.toUpperCase();el("agent").textContent=f.desk+" · "+f.name;
+ el("log").replaceChildren();r.log.forEach(t=>add(el("log"),"div",t));
+ el("slots").textContent=call.available().join("   /   ")||"No openings";
+ const jobs=ledger.filter(j=>j.key===key()).reverse();
+ el("jobs").textContent=jobs.length?"":"No requests yet";
+ jobs.forEach(j=>add(el("jobs"),"div",[j.urgent?"Urgent":"",j.kind,j.slot,j.address,j.issue].filter(Boolean).join(" · ")));
+ const choices={"Intake":[key()==="bay"?"My sink leaks":"AC tune-up",key()==="bay"?"A pipe burst":"No heat","Speak to a person"],"Address":["42 Oak Lane","Cancel"],"Select time":call.available(),"Confirm":["Yes","Cancel"],"Callback":["Yes","No"]};
+ el("chips").replaceChildren();
+ for(const t of choices[r.stage]||["Start another call"])add(el("chips"),"button",t).onclick=()=>r.done?start():send(t);
+ for(const id of ["send","input","mic"])el(id).disabled=r.done;
+ if(el("voice").checked && window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(r.text))}
+}
+function start(){recognition?.abort();window.speechSynthesis?.cancel();el("input").value="";call=desk(key(),ledger,el("mode").value,++count);draw(call.greeting)}
+function send(t){if(t.trim()){el("input").value="";draw(call.turn(t))}}
+el("new").onclick=el("firm").onchange=el("mode").onchange=start;
+document.querySelector("form").onsubmit=e=>{e.preventDefault();send(el("input").value)};
+el("voice").onchange=()=>{if(!el("voice").checked)window.speechSynthesis?.cancel()};
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+el("mic").hidden=!Recognition;
+el("mic").onclick=()=>{
+ const active=call;window.speechSynthesis?.cancel();recognition=new Recognition();recognition.lang="en-US";
+ recognition.onresult=e=>{if(active===call)send(e.results[0][0].transcript.replace(/(a|p)\.m\./ig,"$1m"))};
+ recognition.onerror=()=>el("note").textContent="Speech unavailable. Type or choose a reply instead.";
+ recognition.onend=()=>el("mic").textContent="Speak";recognition.start();el("mic").textContent="Listening…"
+};start()
+</script></html>
